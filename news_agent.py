@@ -3,7 +3,6 @@ import time
 import calendar
 import requests
 import feedparser
-import google.generativeai as genai
 
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
@@ -14,10 +13,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 SEARCH_KEYWORD = "공공데이터 활용"
 CATEGORY_NAME = "AI 공공데이터"
-
-
-genai.configure(api_key=GEMINI_API_KEY)
-model = genai.GenerativeModel("gemini-2.0-flash")
+MAX_NEWS_COUNT = 10
 
 
 def summarize_news_with_ai(title, link):
@@ -32,12 +28,49 @@ def summarize_news_with_ai(title, link):
 반드시 1., 2., 3. 형태로 짧고 명확하게 출력하세요.
 """
 
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
+    }
+
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt}
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.4,
+            "maxOutputTokens": 500,
+        },
+    }
+
     try:
-        response = model.generate_content(prompt)
-        return response.text.strip()
+        response = requests.post(url, headers=headers, json=payload, timeout=60)
+
+        if response.status_code != 200:
+            print(f"AI 요약 오류: {response.status_code}")
+            print(response.text)
+            return None
+
+        result = response.json()
+        return result["candidates"][0]["content"]["parts"][0]["text"].strip()
+
     except Exception as e:
         print(f"AI 요약 오류: {e}")
         return None
+
+
+def fallback_summary(title):
+    return (
+        "1. Gemini 요약이 실패했지만, 최근 24시간 내 관련 기사로 수집되었습니다.\n"
+        "2. 기사 제목과 원문 링크를 기준으로 공공데이터 활용 아이디어 검토가 필요합니다.\n"
+        "3. 후속 확인 시 PAPS 고도화, 데이터 품질, 공모전 기획 관점에서 활용 가능성을 점검하세요."
+    )
 
 
 def add_news_to_notion(title, category, summary, link):
@@ -59,7 +92,7 @@ def add_news_to_notion(title, category, summary, link):
         },
     }
 
-    response = requests.post(url, headers=headers, json=data)
+    response = requests.post(url, headers=headers, json=data, timeout=60)
 
     if response.status_code in (200, 201):
         print(f"Notion 기록 완료: {title[:40]}")
@@ -67,7 +100,7 @@ def add_news_to_notion(title, category, summary, link):
 
     print(f"Notion 오류 발생: {response.status_code}")
     print(response.text)
-    return False
+    raise Exception("Notion 기록 실패")
 
 
 def get_recent_news(keyword, hours=24):
@@ -103,22 +136,28 @@ def get_recent_news(keyword, hours=24):
 
 
 def main():
-    print("최근 24시간 뉴스 수집 시작")
-    news_list = get_recent_news(SEARCH_KEYWORD, hours=24)
+    if not NOTION_TOKEN:
+        raise Exception("NOTION_TOKEN secret이 없습니다.")
+    if not DATABASE_ID:
+        raise Exception("NOTION_DATABASE_ID secret이 없습니다.")
+    if not GEMINI_API_KEY:
+        raise Exception("GEMINI_API_KEY secret이 없습니다.")
 
+    print("최근 24시간 뉴스 수집 시작")
+
+    news_list = get_recent_news(SEARCH_KEYWORD, hours=24)
     print(f"수집된 뉴스 수: {len(news_list)}")
 
-    for news in news_list[:10]:
+    for news in news_list[:MAX_NEWS_COUNT]:
         title = news["title"]
         link = news["link"]
 
         print(f"AI 요약 중: {title}")
-
         summary = summarize_news_with_ai(title, link)
 
         if not summary:
-            print("AI 요약 실패. Notion 기록 건너뜀.")
-            continue
+            print("AI 요약 실패. 대체 요약으로 Notion에 기록합니다.")
+            summary = fallback_summary(title)
 
         print(summary)
 
