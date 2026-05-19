@@ -28,7 +28,7 @@ def summarize_news_with_ai(title, link):
 반드시 1., 2., 3. 형태로 짧고 명확하게 출력하세요.
 """
 
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 
     headers = {
         "Content-Type": "application/json",
@@ -69,7 +69,7 @@ def fallback_summary(title):
     return (
         "1. Gemini 요약이 실패했지만, 최근 24시간 내 관련 기사로 수집되었습니다.\n"
         "2. 기사 제목과 원문 링크를 기준으로 공공데이터 활용 아이디어 검토가 필요합니다.\n"
-        "3. 후속 확인 시 PAPS 고도화, 데이터 품질, 공모전 기획 관점에서 활용 가능성을 점검하세요."
+        "3. PAPS 고도화, 데이터 품질, 공모전 기획 관점에서 후속 확인이 필요합니다."
     )
 
 
@@ -85,10 +85,18 @@ def add_news_to_notion(title, category, summary, link):
     data = {
         "parent": {"database_id": DATABASE_ID},
         "properties": {
-            "이름": {"title": [{"text": {"content": title[:1900]}}]},
-            "분야": {"select": {"name": category}},
-            "요약": {"rich_text": [{"text": {"content": summary[:1900]}}]},
-            "링크": {"url": link},
+            "이름": {
+                "title": [{"text": {"content": title[:1900]}}]
+            },
+            "분야": {
+                "select": {"name": category}
+            },
+            "요약": {
+                "rich_text": [{"text": {"content": summary[:1900]}}]
+            },
+            "링크": {
+                "url": link
+            },
         },
     }
 
